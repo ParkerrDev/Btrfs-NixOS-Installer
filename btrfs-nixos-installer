@@ -10,16 +10,14 @@ readonly CYAN='\033[0;36m'
 readonly NC='\033[0m'
 
 declare -A DEFAULTS=(
-    [lang]="zh_CN"
-    [timezone]="Asia/Shanghai"
+    [lang]="en_US"
+    [timezone]="America/Los_Angeles"
     [keyboard]="us"
-    [name]="NixOS"
+    [name]="NixOS User"
     [login_name]="nixos"
     [hostname]="nixos"
-    [desktop]="plasma6"
     [allow_unfree]="true"
-    [version]="unstable"
-    [firefox]="no"
+    [version]="24.05"
 )
 
 readonly CONFIG_DIR="/tmp"
@@ -53,34 +51,7 @@ get_user_input() {
     echo "${value:-$default}"
 }
 
-validate_desktop() {
-    local desktop=$1
-    local valid_desktops=("budgie" "deepin" "gnome" "mate" "plasma5" "xfce" "cinnamon" "enlightenment" "lxqt" "pantheon" "plasma6")
-    
-    for valid_desktop in "${valid_desktops[@]}"; do
-        if [ "$desktop" = "$valid_desktop" ]; then
-            return 0
-        fi
-    done
-    return 1
-}
-
-setup_display_manager() {
-    local desktop=$1
-    case "$desktop" in
-        plasma5|plasma6)
-            echo "sddm"
-            ;;
-        gnome)
-            echo "gdm"
-            ;;
-        *)
-            echo "lightdm"
-            ;;
-    esac
-}
-
-generate_configuration_nix() {
+generate_minimal_configuration_nix() {
     local config_file=$1
     local lang=$2
     local timezone=$3
@@ -89,14 +60,8 @@ generate_configuration_nix() {
     local login_name=$6
     local password=$7
     local hostname=$8
-    local desktop=$9
-    local display=${10}
-    local allow_unfree=${11}
-    local version=${12}
-    local plasmapp=${13}
-    local lxqt_mate_conf=${14}
-    local enlightenment_conf=${15}
-    local firefox_conf=${16}
+    local allow_unfree=$9
+    local version=${10}
 
     cat <<EOF > "$config_file"
 { config, pkgs, ... }:
@@ -107,72 +72,50 @@ generate_configuration_nix() {
       ./hardware-configuration.nix
     ];
 
+  # Boot loader
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
 
+  # Networking
   networking.hostName = "$hostname";
   networking.networkmanager.enable = true;
 
-  ${lxqt_mate_conf}
-
+  # Locale and timezone
   time.timeZone = "$timezone";
-
   i18n.defaultLocale = "${lang}.UTF-8";
 
-  i18n.extraLocaleSettings = {
-    LC_ADDRESS = "${lang}.UTF-8";
-    LC_IDENTIFICATION = "${lang}.UTF-8";
-    LC_MEASUREMENT = "${lang}.UTF-8";
-    LC_MONETARY = "${lang}.UTF-8";
-    LC_NAME = "${lang}.UTF-8";
-    LC_NUMERIC = "${lang}.UTF-8";
-    LC_PAPER = "${lang}.UTF-8";
-    LC_TELEPHONE = "${lang}.UTF-8";
-    LC_TIME = "${lang}.UTF-8";
+  # Console keymap
+  console = {
+    font = "Lat2-Terminus16";
+    keyMap = "$keyboard";
   };
 
-  services.xserver = {
-    enable = true;
-    displayManager.${display}.enable = true;
-    desktopManager.${desktop}.enable = true;
-    xkb = {
-      layout = "$keyboard";
-      variant = "";
-    };
-  };
-
-  ${enlightenment_conf}
-
-  services.printing.enable = true;
-
-  hardware.pulseaudio.enable = false;
-  security.rtkit.enable = true;
-  services.pipewire = {
-    enable = true;
-    alsa.enable = true;
-    alsa.support32Bit = true;
-    pulse.enable = true;
-  };
-
+  # User account
   users.users.$login_name = {
     isNormalUser = true;
     description = "$name";
     initialPassword = "$password";
     extraGroups = [ "networkmanager" "wheel" ];
-    packages = with pkgs; [
-      ${plasmapp}
-    ];
   };
 
-  ${firefox_conf}
-
+  # Allow unfree packages
   nixpkgs.config.allowUnfree = ${allow_unfree};
 
+  # Minimal system packages
   environment.systemPackages = with pkgs; [
+    zellij
+    helix
     git
-    wget
-    curl
   ];
+
+  # Enable SSH for remote configuration
+  services.openssh = {
+    enable = true;
+    settings = {
+      PermitRootLogin = "no";
+      PasswordAuthentication = true;
+    };
+  };
 
   system.stateVersion = "${version}";
 }
@@ -251,7 +194,6 @@ EOF
     cat <<EOF >> "$config_file"
 
   networking.useDHCP = lib.mkDefault true;
-
   nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
   hardware.cpu.intel.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
 }
@@ -322,97 +264,44 @@ setup_disk() {
     local efi_uuid=$(blkid -s UUID -o value "${disk_device}${part_prefix}1")
     local root_uuid=$(blkid -s UUID -o value "${disk_device}${part_prefix}2")
 
-    print_message "$GREEN" "Generating NixOS configuration..."
+    print_message "$GREEN" "Generating hardware configuration..."
     generate_hardware_configuration "$CONFIG_DIR/hardware-configuration.nix" "$root_uuid" "$efi_uuid" "$ssd_option" "$create_swap"
 }
 
-configure_system() {
-    self_conf=$(prompt_yes_no "Do you want to modify the configuration yourself?")
+configure_basic_system() {
+    print_message "$CYAN" "Basic system configuration (minimal kickstart)..."
     
-    if [ "$self_conf" = "no" ]; then
-        local lang=$(get_user_input "Lang" "${DEFAULTS[lang]}")
-        local timezone=$(get_user_input "TimeZone" "${DEFAULTS[timezone]}")
-        local keyboard=$(get_user_input "KeyBoard" "${DEFAULTS[keyboard]}")
-        local name=$(get_user_input "Name" "${DEFAULTS[name]}")
-        local login_name=$(get_user_input "Login Name" "${DEFAULTS[login_name]}")
-        local password=$(get_user_input "Password" "" true)
-        local root_password=$(get_user_input "Root Password" "" true)
-        local hostname=$(get_user_input "HostName" "${DEFAULTS[hostname]}")
-        local desktop=$(get_user_input "Desktop" "${DEFAULTS[desktop]}")
-        local allow_unfree=$(get_user_input "Allow unfree software" "${DEFAULTS[allow_unfree]}")
-        local version=$(get_user_input "Version" "${DEFAULTS[version]}")
-        local firefox=$(get_user_input "FireFox?" "${DEFAULTS[firefox]}")
-
-        if ! validate_desktop "$desktop"; then
-            print_message "$RED" "Invalid desktop environment selected. Using default: ${DEFAULTS[desktop]}"
-            desktop="${DEFAULTS[desktop]}"
-        fi
-
-        password=$(mkpasswd -m sha-512 "$password")
-        root_password=$(mkpasswd -m sha-512 "$root_password")
-
-        local display=$(setup_display_manager "$desktop")
-        local plasmapp=""
-        local lxqt_mate_conf=""
-        local enlightenment_conf=""
-        local firefox_conf=""
-
-        case "$desktop" in
-            plasma6)
-                plasmapp="kdePackages.kate"
-                ;;
-            plasma5)
-                plasmapp="kate"
-                ;;
-            lxqt|mate)
-                lxqt_mate_conf="programs.nm-applet.enable = true;"
-                ;;
-            enlightenment)
-                enlightenment_conf="services.acpid.enable = true;"
-                ;;
-        esac
-
-        [ "$firefox" = "yes" ] && firefox_conf="programs.firefox.enable = true;"
-
-        generate_configuration_nix "$CONFIG_DIR/configuration.nix" "$lang" "$timezone" "$keyboard" \
-            "$name" "$login_name" "$password" "$hostname" "$desktop" "$display" "$allow_unfree" \
-            "$version" "$plasmapp" "$lxqt_mate_conf" "$enlightenment_conf" "$firefox_conf"
-    fi
+    local keyboard=$(get_user_input "Keyboard Layout" "${DEFAULTS[keyboard]}")
+    local login_name=$(get_user_input "Login Name" "${DEFAULTS[login_name]}")
+    local password=$(get_user_input "User Password" "" true)
+    local hostname=$(get_user_input "Hostname" "${DEFAULTS[hostname]}")
+    
+    print_message "$GREEN" "Generating minimal configuration..."
+    print_message "$YELLOW" "Note: This is a basic kickstart config - customize /mnt/etc/nixos/configuration.nix after installation"
+    
+    generate_minimal_configuration_nix "$CONFIG_DIR/configuration.nix" \
+        "${DEFAULTS[lang]}" "${DEFAULTS[timezone]}" "$keyboard" \
+        "${DEFAULTS[name]}" "$login_name" "$password" "$hostname" \
+        "${DEFAULTS[allow_unfree]}" "${DEFAULTS[version]}"
 }
 
 setup_partitions() {
-    self_hardware=$(prompt_yes_no "Do you want to modify the hardware configuration yourself?")
+    fdisk -l
     
-    if [ "$self_hardware" = "no" ]; then
-        fdisk -l
-        
-        local disk_device=""
-        while true; do
-            print_message "$CYAN" "Please enter the hard disk device to use (for example /dev/nvme0n1 or /dev/sda):"
-            read -r disk_device
-            [[ -b "$disk_device" ]] && break
-            print_message "$RED" "Invalid device. Please enter a valid block device."
-        done
+    local disk_device=""
+    while true; do
+        print_message "$CYAN" "Enter the disk device (e.g., /dev/nvme0n1 or /dev/sda):"
+        read -r disk_device
+        [[ -b "$disk_device" ]] && break
+        print_message "$RED" "Invalid device. Please enter a valid block device."
+    done
 
-        print_message "$YELLOW" "WARNING: This will erase all data on ${disk_device}. Are you sure you want to continue? (yes/no)"
-        read -r response
-        [[ "$response" != "yes" ]] && { print_message "$RED" "Aborting installation."; exit 1; }
+    print_message "$YELLOW" "WARNING: This will ERASE ALL DATA on ${disk_device}!"
+    print_message "$YELLOW" "Type 'ERASE' to confirm:"
+    read -r response
+    [[ "$response" != "ERASE" ]] && { print_message "$RED" "Aborting installation."; exit 1; }
 
-        setup_disk "$disk_device"
-    fi
-}
-
-setup_channels() {
-    self_channel=$(prompt_yes_no "Do you want to modify the channel yourself?")
-    
-    if [ "$self_channel" = "no" ]; then
-        print_message "$GREEN" "Updating Nix channels..."
-        nix-channel --list | grep -q "nixos" && nix-channel --remove nixos
-        nix-channel --add https://github.com/nix-community/home-manager/archive/master.tar.gz home-manager
-        nix-channel --add https://nixos.org/channels/nixos-unstable nixos
-        nix-channel --add https://nixos.org/channels/nixpkgs-unstable nixpkgs
-        nix-channel --update
-    fi
+    setup_disk "$disk_device"
 }
 
 check_requirements() {
@@ -448,37 +337,34 @@ main() {
 
     check_requirements
 
-    print_message "$GREEN" "Starting NixOS installation..."
-    print_message "$CYAN" "This script will guide you through the NixOS installation process"
+    print_message "$GREEN" "NixOS Installation Kickstart Script"
+    print_message "$CYAN" "This script handles partitioning and basic installation only"
+    print_message "$CYAN" "You'll need to customize /mnt/etc/nixos/configuration.nix afterward"
 
-    configure_system
+    configure_basic_system
     setup_partitions
-    setup_channels
 
-    if [ "$self_conf" = "no" ]; then
-        mkdir -p "$MOUNT_POINT/etc/nixos"
-        cp "$CONFIG_DIR/configuration.nix" "$MOUNT_POINT/etc/nixos/"
-        print_message "$GREEN" "Configuration copied to $MOUNT_POINT/etc/nixos/"
-    fi
+    mkdir -p "$MOUNT_POINT/etc/nixos"
+    cp "$CONFIG_DIR/configuration.nix" "$MOUNT_POINT/etc/nixos/"
+    cp "$CONFIG_DIR/hardware-configuration.nix" "$MOUNT_POINT/etc/nixos/"
     
-    if [ "$self_hardware" = "no" ]; then
-        mkdir -p "$MOUNT_POINT/etc/nixos"
-        cp "$CONFIG_DIR/hardware-configuration.nix" "$MOUNT_POINT/etc/nixos/"
-        print_message "$GREEN" "Hardware configuration copied to $MOUNT_POINT/etc/nixos/"
-    fi
-
-    print_message "$CYAN" "Configuration complete. Ready to install NixOS."
-    print_message "$YELLOW" "Please review the configurations in $MOUNT_POINT/etc/nixos/"
+    print_message "$GREEN" "Basic configurations copied to $MOUNT_POINT/etc/nixos/"
+    print_message "$CYAN" "Ready to install NixOS with minimal configuration"
+    print_message "$YELLOW" "After installation, edit /etc/nixos/configuration.nix to add packages and services"
+    
     read -p "Press Enter to begin installation or Ctrl+C to abort..."
 
-    print_message "$GREEN" "Starting NixOS installation..."
+    print_message "$GREEN" "Installing NixOS..."
     nixos-install || {
         print_message "$RED" "Installation failed!"
         exit 1
     }
 
-    print_message "$GREEN" "Installation complete!"
-    print_message "$CYAN" "You can now reboot into your new NixOS system"
+    print_message "$GREEN" "NixOS installation complete!"
+    print_message "$CYAN" "Next steps:"
+    print_message "$CYAN" "1. Reboot into your new system"
+    print_message "$CYAN" "2. Edit /etc/nixos/configuration.nix to add desired packages and services"
+    print_message "$CYAN" "3. Run 'sudo nixos-rebuild switch' to apply changes"
 }
 
 main "$@"
