@@ -58,18 +58,9 @@ generate_minimal_configuration_nix() {
     local keyboard=$4
     local name=$5
     local login_name=$6
-    local password=$7
-    local hostname=$8
-    local allow_unfree=$9
-    local version=${10}
-
-    # DEBUG: Print what we received (but mask the password)
-    print_message "$CYAN" "DEBUG: Configuration parameters:"
-    print_message "$CYAN" "  Username: '$login_name'"
-    print_message "$CYAN" "  Name: '$name'"
-    print_message "$CYAN" "  Hostname: '$hostname'"
-    print_message "$CYAN" "  Password length: ${#password} characters"
-    print_message "$YELLOW" "  Password (VISIBLE - REMOVE IN PRODUCTION): '$password'"
+    local hostname=$7
+    local allow_unfree=$8
+    local version=$9
 
     cat <<EOF > "$config_file"
 { config, pkgs, ... }:
@@ -98,12 +89,17 @@ generate_minimal_configuration_nix() {
     keyMap = "$keyboard";
   };
 
-  # User account
+  # User account - using hashedPasswordFile for reliability
   users.users.$login_name = {
     isNormalUser = true;
     description = "$name";
-    initialPassword = "$password";
+    hashedPasswordFile = "/etc/nixos/user-password";
     extraGroups = [ "networkmanager" "wheel" ];
+  };
+
+  # Root account - also set password file for emergency access
+  users.users.root = {
+    hashedPasswordFile = "/etc/nixos/root-password";
   };
 
   # Allow unfree packages
@@ -119,7 +115,7 @@ generate_minimal_configuration_nix() {
   services.openssh = {
     enable = true;
     settings = {
-      PermitRootLogin = "no";
+      PermitRootLogin = "yes";  # Allow root login for initial setup
       PasswordAuthentication = true;
     };
   };
@@ -129,8 +125,6 @@ generate_minimal_configuration_nix() {
 EOF
 
     print_message "$GREEN" "Configuration file written to: $config_file"
-    print_message "$YELLOW" "DEBUG: Checking what's actually in the config file:"
-    grep -A 5 -B 5 "initialPassword" "$config_file" || true
 }
 
 generate_hardware_configuration() {
@@ -307,25 +301,62 @@ configure_basic_system() {
     local keyboard=$(get_user_input "Keyboard Layout" "${DEFAULTS[keyboard]}")
     local login_name=$(get_user_input "Login Name" "${DEFAULTS[login_name]}")
     
-    # More robust password input with debugging
-    print_message "$YELLOW" "Enter password (special characters like !%@# are allowed):"
-    read -s -p "Password: " password
-    echo
+    # Get user password
+    local user_password=""
+    while [ -z "$user_password" ]; do
+        read -s -p "User Password: " user_password
+        echo
+        if [ -z "$user_password" ]; then
+            print_message "$RED" "Password cannot be empty. Please try again."
+        fi
+    done
     
-    # DEBUG: Show what we got
-    print_message "$CYAN" "DEBUG: Password received:"
-    print_message "$CYAN" "  Length: ${#password}"
-    print_message "$YELLOW" "  Raw password (VISIBLE): '$password'"
+    # Get root password
+    local root_password=""
+    while [ -z "$root_password" ]; do
+        read -s -p "Root Password: " root_password
+        echo
+        if [ -z "$root_password" ]; then
+            print_message "$RED" "Root password cannot be empty. Please try again."
+        fi
+    done
     
     local hostname=$(get_user_input "Hostname" "${DEFAULTS[hostname]}")
     
     print_message "$GREEN" "Generating minimal configuration..."
-    print_message "$YELLOW" "Note: This is a basic kickstart config - customize /mnt/etc/nixos/configuration.nix after installation"
     
     generate_minimal_configuration_nix "$CONFIG_DIR/configuration.nix" \
         "${DEFAULTS[lang]}" "${DEFAULTS[timezone]}" "$keyboard" \
-        "${DEFAULTS[name]}" "$login_name" "$password" "$hostname" \
+        "${DEFAULTS[name]}" "$login_name" "$hostname" \
         "${DEFAULTS[allow_unfree]}" "${DEFAULTS[version]}"
+    
+    # Store passwords for later use
+    echo "$user_password" > "$CONFIG_DIR/user_password_plain"
+    echo "$root_password" > "$CONFIG_DIR/root_password_plain"
+    echo "$login_name" > "$CONFIG_DIR/username"
+}
+
+setup_passwords() {
+    print_message "$GREEN" "Setting up password files..."
+    
+    # Read the stored passwords and username
+    local user_password=$(cat "$CONFIG_DIR/user_password_plain")
+    local root_password=$(cat "$CONFIG_DIR/root_password_plain")
+    local login_name=$(cat "$CONFIG_DIR/username")
+    
+    # Create password hash files
+    printf "%s" "$user_password" | mkpasswd -m sha-512 -s > "$MOUNT_POINT/etc/nixos/user-password"
+    printf "%s" "$root_password" | mkpasswd -m sha-512 -s > "$MOUNT_POINT/etc/nixos/root-password"
+    
+    # Set proper permissions
+    chmod 600 "$MOUNT_POINT/etc/nixos/user-password"
+    chmod 600 "$MOUNT_POINT/etc/nixos/root-password"
+    
+    # Clean up temporary files
+    rm -f "$CONFIG_DIR/user_password_plain" "$CONFIG_DIR/root_password_plain"
+    
+    print_message "$GREEN" "Password files created successfully"
+    print_message "$CYAN" "You can SSH in as: $login_name or root"
 }
 
 setup_partitions() {
@@ -373,6 +404,9 @@ cleanup() {
         print_message "$YELLOW" "Cleaning up mounts..."
         umount -R "$MOUNT_POINT" || true
     fi
+    
+    # Clean up any remaining temp files
+    rm -f "$CONFIG_DIR/user_password_plain" "$CONFIG_DIR/root_password_plain" "$CONFIG_DIR/username"
 }
 
 main() {
@@ -380,9 +414,9 @@ main() {
 
     check_requirements
 
-    print_message "$GREEN" "NixOS Installation Kickstart Script (DEBUG VERSION)"
-    print_message "$CYAN" "This script handles partitioning and basic installation only"
-    print_message "$CYAN" "You'll need to customize /mnt/etc/nixos/configuration.nix afterward"
+    print_message "$GREEN" "NixOS Installation Kickstart Script"
+    print_message "$CYAN" "This script handles partitioning and basic installation"
+    print_message "$CYAN" "Passwords will be properly set for SSH access"
 
     configure_basic_system
     setup_partitions
@@ -391,9 +425,11 @@ main() {
     cp "$CONFIG_DIR/configuration.nix" "$MOUNT_POINT/etc/nixos/"
     cp "$CONFIG_DIR/hardware-configuration.nix" "$MOUNT_POINT/etc/nixos/"
     
+    # Set up password files
+    setup_passwords
+    
     print_message "$GREEN" "Basic configurations copied to $MOUNT_POINT/etc/nixos/"
-    print_message "$CYAN" "Ready to install NixOS with minimal configuration"
-    print_message "$YELLOW" "After installation, edit /etc/nixos/configuration.nix to add packages and services"
+    print_message "$CYAN" "Ready to install NixOS with working authentication"
     
     read -p "Press Enter to begin installation or Ctrl+C to abort..."
 
@@ -404,10 +440,12 @@ main() {
     }
 
     print_message "$GREEN" "NixOS installation complete!"
+    print_message "$CYAN" "Authentication should now work properly for SSH access"
     print_message "$CYAN" "Next steps:"
     print_message "$CYAN" "1. Reboot into your new system"
-    print_message "$CYAN" "2. Edit /etc/nixos/configuration.nix to add desired packages and services"
-    print_message "$CYAN" "3. Run 'sudo nixos-rebuild switch' to apply changes"
+    print_message "$CYAN" "2. SSH in as your user or root"
+    print_message "$CYAN" "3. Edit /etc/nixos/configuration.nix to add packages and services"
+    print_message "$CYAN" "4. Run 'sudo nixos-rebuild switch' to apply changes"
 }
 
 main "$@"
