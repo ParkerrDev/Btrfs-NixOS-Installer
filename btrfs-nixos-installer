@@ -42,13 +42,61 @@ get_user_input() {
     local is_password=${3:-false}
     
     if [ "$is_password" = true ]; then
-        read -s -p "${prompt}: " value
-        echo
+        # Use printf to avoid echo interpretation issues
+        printf "%s: " "$prompt"
+        # Disable history expansion and read raw input
+        set +H
+        local old_ifs="$IFS"
+        IFS=
+        read -s -r value
+        IFS="$old_ifs"
+        set -H
+        printf "\n"
+        
+        # Validate password is not empty
+        if [ -z "$value" ]; then
+            print_message "$RED" "Password cannot be empty!"
+            return 1
+        fi
     else
         read -p "${prompt} (Default: ${default}): " value
     fi
     
     echo "${value:-$default}"
+}
+
+get_password_with_retry() {
+    local prompt=$1
+    local password=""
+    local attempts=0
+    local max_attempts=3
+    
+    while [ $attempts -lt $max_attempts ]; do
+        if password=$(get_user_input "$prompt" "" true); then
+            # Confirm password
+            printf "Confirm %s: " "$prompt"
+            set +H
+            local old_ifs="$IFS"
+            IFS=
+            read -s -r confirm_password
+            IFS="$old_ifs"
+            set -H
+            printf "\n"
+            
+            if [ "$password" = "$confirm_password" ]; then
+                echo "$password"
+                return 0
+            else
+                print_message "$RED" "Passwords do not match. Please try again."
+                ((attempts++))
+            fi
+        else
+            ((attempts++))
+        fi
+    done
+    
+    print_message "$RED" "Failed to set password after $max_attempts attempts."
+    exit 1
 }
 
 generate_minimal_configuration_nix() {
@@ -58,7 +106,7 @@ generate_minimal_configuration_nix() {
     local keyboard=$4
     local name=$5
     local login_name=$6
-    local password=$7
+    local password_hash=$7
     local hostname=$8
     local allow_unfree=$9
     local version=${10}
@@ -94,7 +142,7 @@ generate_minimal_configuration_nix() {
   users.users.$login_name = {
     isNormalUser = true;
     description = "$name";
-    initialPassword = "$password";
+    hashedPassword = "$password_hash";
     extraGroups = [ "networkmanager" "wheel" ];
   };
 
@@ -291,18 +339,28 @@ setup_disk() {
 
 configure_basic_system() {
     print_message "$CYAN" "Basic system configuration (minimal kickstart)..."
+    print_message "$YELLOW" "Using defaults: English (US), Pacific Time Zone"
     
     local keyboard=$(get_user_input "Keyboard Layout" "${DEFAULTS[keyboard]}")
     local login_name=$(get_user_input "Login Name" "${DEFAULTS[login_name]}")
-    local password=$(get_user_input "User Password" "" true)
+    
+    # Get password with proper special character handling
+    print_message "$CYAN" "Setting up user password (special characters like !%@# are supported)..."
+    local password=$(get_password_with_retry "User Password")
+    
     local hostname=$(get_user_input "Hostname" "${DEFAULTS[hostname]}")
+    
+    # Hash the password properly, escaping special characters
+    print_message "$GREEN" "Hashing password..."
+    local password_hash
+    password_hash=$(printf '%s\n' "$password" | mkpasswd -m sha-512 -s)
     
     print_message "$GREEN" "Generating minimal configuration..."
     print_message "$YELLOW" "Note: This is a basic kickstart config - customize /mnt/etc/nixos/configuration.nix after installation"
     
     generate_minimal_configuration_nix "$CONFIG_DIR/configuration.nix" \
         "${DEFAULTS[lang]}" "${DEFAULTS[timezone]}" "$keyboard" \
-        "${DEFAULTS[name]}" "$login_name" "$password" "$hostname" \
+        "${DEFAULTS[name]}" "$login_name" "$password_hash" "$hostname" \
         "${DEFAULTS[allow_unfree]}" "${DEFAULTS[version]}"
 }
 
@@ -361,6 +419,7 @@ main() {
     print_message "$GREEN" "NixOS Installation Kickstart Script"
     print_message "$CYAN" "This script handles partitioning and basic installation only"
     print_message "$CYAN" "You'll need to customize /mnt/etc/nixos/configuration.nix afterward"
+    print_message "$CYAN" "Script supports special characters in passwords (!%@#\$^&*)"
 
     configure_basic_system
     setup_partitions
