@@ -63,6 +63,14 @@ generate_minimal_configuration_nix() {
     local allow_unfree=$9
     local version=${10}
 
+    # DEBUG: Print what we received (but mask the password)
+    print_message "$CYAN" "DEBUG: Configuration parameters:"
+    print_message "$CYAN" "  Username: '$login_name'"
+    print_message "$CYAN" "  Name: '$name'"
+    print_message "$CYAN" "  Hostname: '$hostname'"
+    print_message "$CYAN" "  Password length: ${#password} characters"
+    print_message "$YELLOW" "  Password (VISIBLE - REMOVE IN PRODUCTION): '$password'"
+
     cat <<EOF > "$config_file"
 { config, pkgs, ... }:
 
@@ -119,6 +127,10 @@ generate_minimal_configuration_nix() {
   system.stateVersion = "${version}";
 }
 EOF
+
+    print_message "$GREEN" "Configuration file written to: $config_file"
+    print_message "$YELLOW" "DEBUG: Checking what's actually in the config file:"
+    grep -A 5 -B 5 "initialPassword" "$config_file" || true
 }
 
 generate_hardware_configuration() {
@@ -294,7 +306,17 @@ configure_basic_system() {
     
     local keyboard=$(get_user_input "Keyboard Layout" "${DEFAULTS[keyboard]}")
     local login_name=$(get_user_input "Login Name" "${DEFAULTS[login_name]}")
-    local password=$(get_user_input "User Password" "" true)
+    
+    # More robust password input with debugging
+    print_message "$YELLOW" "Enter password (special characters like !%@# are allowed):"
+    read -s -p "Password: " password
+    echo
+    
+    # DEBUG: Show what we got
+    print_message "$CYAN" "DEBUG: Password received:"
+    print_message "$CYAN" "  Length: ${#password}"
+    print_message "$YELLOW" "  Raw password (VISIBLE): '$password'"
+    
     local hostname=$(get_user_input "Hostname" "${DEFAULTS[hostname]}")
     
     print_message "$GREEN" "Generating minimal configuration..."
@@ -358,7 +380,7 @@ main() {
 
     check_requirements
 
-    print_message "$GREEN" "NixOS Installation Kickstart Script"
+    print_message "$GREEN" "NixOS Installation Kickstart Script (DEBUG VERSION)"
     print_message "$CYAN" "This script handles partitioning and basic installation only"
     print_message "$CYAN" "You'll need to customize /mnt/etc/nixos/configuration.nix afterward"
 
