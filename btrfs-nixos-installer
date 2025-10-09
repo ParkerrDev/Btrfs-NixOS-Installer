@@ -103,8 +103,8 @@ generate_minimal_configuration_nix() {
 
   # Minimal system packages
   environment.systemPackages = with pkgs; [
-    zellij
     helix
+    zellij
   ];
 
   # Enable SSH for remote configuration
@@ -211,6 +211,28 @@ setup_disk() {
     print_message "$GREEN" "Partitioning the disk..."
     printf "label: gpt\n,550M,U\n,,L\n" | sfdisk "$disk_device"
 
+    # Force kernel to re-read partition table and wait for devices
+    print_message "$GREEN" "Refreshing partition table..."
+    partprobe "$disk_device"
+    udevadm settle
+    sleep 2
+    
+    # Wait for partition devices to appear
+    local max_wait=10
+    local count=0
+    while [ ! -b "${disk_device}${part_prefix}1" ] && [ $count -lt $max_wait ]; do
+        sleep 1
+        count=$((count + 1))
+        print_message "$YELLOW" "Waiting for partition devices... ($count/$max_wait)"
+    done
+    
+    if [ ! -b "${disk_device}${part_prefix}1" ] || [ ! -b "${disk_device}${part_prefix}2" ]; then
+        print_message "$RED" "Partition devices not found after partitioning!"
+        print_message "$RED" "Expected: ${disk_device}${part_prefix}1 and ${disk_device}${part_prefix}2"
+        ls -la "${disk_device}"* || true
+        exit 1
+    fi
+
     print_message "$GREEN" "Formatting partitions..."
     mkfs.vfat -F 32 "${disk_device}${part_prefix}1"
     mkfs.btrfs -f "${disk_device}${part_prefix}2"
@@ -309,7 +331,7 @@ check_requirements() {
         exit 1
     fi
 
-    local required_commands=("mkpasswd" "fdisk" "mkfs.vfat" "mkfs.btrfs" "nixos-install" "blkid" "sfdisk")
+    local required_commands=("mkpasswd" "fdisk" "mkfs.vfat" "mkfs.btrfs" "nixos-install" "blkid" "sfdisk" "partprobe" "udevadm")
     for cmd in "${required_commands[@]}"; do
         if ! command -v "$cmd" >/dev/null 2>&1; then
             print_message "$RED" "Required command '$cmd' not found"
