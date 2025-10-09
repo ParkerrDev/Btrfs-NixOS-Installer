@@ -17,7 +17,7 @@ declare -A DEFAULTS=(
     [login_name]="nixos"
     [hostname]="nixos"
     [allow_unfree]="true"
-    [version]="24.05"
+    [version]="25.05"
 )
 
 readonly CONFIG_DIR="/tmp"
