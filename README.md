@@ -24,20 +24,6 @@ The script creates an optimized Btrfs layout with the following subvolumes:
 - @.snapshots (system snapshots)
 - @swap (optional swap file location)
 
-## Supported Desktop Environments
-
-- KDE Plasma 6
-- KDE Plasma 5
-- GNOME
-- XFCE
-- Budgie
-- Deepin
-- MATE
-- Cinnamon
-- Enlightenment
-- LXQt
-- Pantheon
-
 ## Requirements
 
 - NixOS live ISO
@@ -49,7 +35,7 @@ The script creates an optimized Btrfs layout with the following subvolumes:
 
 ```bash
 # Clone the repository
-git clone https://github.com/Biaogo/Btrfs-NixOS-Installer
+git clone https://github.com/ParkerDev/Btrfs-NixOS-Installer
 
 # Make the script executable
 chmod +x Btrfs-NixOS-Installer/btrfs-nixos-installer
