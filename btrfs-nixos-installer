@@ -105,7 +105,6 @@ generate_minimal_configuration_nix() {
   environment.systemPackages = with pkgs; [
     zellij
     helix
-    git
   ];
 
   # Enable SSH for remote configuration
