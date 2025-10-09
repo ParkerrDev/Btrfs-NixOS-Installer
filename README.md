@@ -35,7 +35,7 @@ The script creates an optimized Btrfs layout with the following subvolumes:
 
 ```bash
 # Clone the repository
-git clone https://github.com/ParkerDev/Btrfs-NixOS-Installer
+git clone https://github.com/ParkerrDev/Btrfs-NixOS-Installer
 
 # Make the script executable
 chmod +x Btrfs-NixOS-Installer/btrfs-nixos-installer
