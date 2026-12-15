@@ -1,23 +1,27 @@
 # Btrfs-NixOS-Installer
 
-A streamlined, interactive script for automating NixOS installation with Btrfs subvolumes and optimized configurations.
+Install NixOS with a separate Btrfs subvolume for each part of the system. The layout keeps home directories, the Nix store, logs and snapshots separate.
+
+![The installer layout maps root, home, the Nix store, logs and snapshots to subvolumes](docs/demo.webp)
+
+**Back up the target disk before running the installer.** Partitioning and formatting can erase existing files.
 
 ## Features
 
-- 🚀 Automated NixOS installation with smart defaults
-- 📁 Btrfs subvolume layout with compression and SSD optimizations
-- 🖥️ Support for multiple desktop environments (KDE, GNOME, XFCE, etc.)
-- 🔧 Configurable system settings with sensible defaults
-- 💾 Automated disk partitioning with EFI support
-- 🔄 Optional swap file configuration
-- 🌍 Localization and timezone setup
-- 🔐 Secure user account creation
-- 📦 Nix channels configuration with home-manager integration
+- Automated NixOS installation with smart defaults
+- Btrfs subvolume layout with compression and SSD optimizations
+- Support for multiple desktop environments (KDE, GNOME, XFCE, etc.)
+- Configurable system settings with sensible defaults
+- Automated disk partitioning with EFI support
+- Optional swap file configuration
+- Localization and timezone setup
+- Secure user account creation
+- Nix channels configuration with home-manager integration
 
 ## Btrfs Layout
 
 The script creates an optimized Btrfs layout with the following subvolumes:
-- @ (root)
+- (root)
 - @home (user data)
 - @nix (nix store)
 - @log (system logs)
