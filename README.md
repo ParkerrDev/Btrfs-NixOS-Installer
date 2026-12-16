@@ -1,10 +1,11 @@
 # Btrfs-NixOS-Installer
 
-Install NixOS with a separate Btrfs subvolume for each part of the system. The layout keeps home directories, the Nix store, logs and snapshots separate.
-
-![The installer layout maps root, home, the Nix store, logs and snapshots to subvolumes](docs/demo.webp)
+Install NixOS with separate Btrfs subvolumes for the system, home directories and the Nix store.
 
 **Back up the target disk before running the installer.** Partitioning and formatting can erase existing files.
+
+<details>
+<summary><b>Btrfs layout</b></summary>
 
 ## Features
 
@@ -28,6 +29,11 @@ The script creates an optimized Btrfs layout with the following subvolumes:
 - @.snapshots (system snapshots)
 - @swap (optional swap file location)
 
+</details>
+
+<details>
+<summary><b>Requirements and usage</b></summary>
+
 ## Requirements
 
 - NixOS live ISO
@@ -48,7 +54,10 @@ chmod +x Btrfs-NixOS-Installer/btrfs-nixos-installer
 sudo bash Btrfs-NixOS-Installer/btrfs-nixos-installer
 ```
 
-## Features in Detail
+</details>
+
+<details>
+<summary><a name="features-in-detail"></a><b>Features in Detail</b></summary>
 
 ### System Configuration
 - Automated hardware detection
@@ -69,6 +78,11 @@ sudo bash Btrfs-NixOS-Installer/btrfs-nixos-installer
 - Network manager integration
 - PipeWire audio setup
 
+</details>
+
+<details>
+<summary><b>Contributing and license</b></summary>
+
 ## Contributing
 
 Contributions are welcome! Please feel free to submit a Pull Request.
@@ -76,6 +90,11 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 ## License
 
 MIT License - feel free to use and modify for your own purposes.
+
+</details>
+
+<details>
+<summary><b>Disclaimer and support</b></summary>
 
 ## Disclaimer
 
@@ -87,3 +106,5 @@ If you encounter any issues or have suggestions for improvements, please open an
 
 ---
 **Note**: This script is maintained by the community and is not officially affiliated with NixOS.
+
+</details>
